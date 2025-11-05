@@ -1,0 +1,85 @@
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: apnaride-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-shaik}
+      MYSQL_DATABASE: ${DB_NAME:-apnaride}
+      MYSQL_USER: ${DB_USERNAME:-apnaride_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-shaik}
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - apnaride-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # Backend Service
+  backend:
+    build:
+      context: ./Back End
+      dockerfile: Dockerfile
+    container_name: apnaride-backend
+    restart: unless-stopped
+    ports:
+      - "9031:9031"
+    environment:
+      - SERVER_PORT=9031
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=${DB_NAME:-apnaride}
+      - DB_USERNAME=${DB_USERNAME:-root}
+      - DB_PASSWORD=${DB_PASSWORD:-shaik}
+      - JPA_DDL_AUTO=${JPA_DDL_AUTO:-update}
+      - JPA_SHOW_SQL=${JPA_SHOW_SQL:-true}
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-prod}
+      - CORS_ALLOWED_ORIGINS=http://13.203.66.158:80,http://13.203.66.158:5173,http://13.203.66.158:3000
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - apnaride-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9031/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # Frontend Service
+  frontend:
+    build:
+      context: ./apnaride-frontend
+      dockerfile: Dockerfile
+    container_name: apnaride-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    environment:
+      - VITE_API_BASE_URL=http://13.203.66.158:9031
+      - VITE_WS_BASE_URL=ws://13.203.66.158:9031
+    depends_on:
+      - backend
+    networks:
+      - apnaride-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+networks:
+  apnaride-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+    driver: local

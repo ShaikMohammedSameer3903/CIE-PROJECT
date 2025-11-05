@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  # Backend Service (connects to external RDS)
+  backend:
+    image: ${DOCKER_REGISTRY:-docker.io}/${BACKEND_IMAGE:-apnaride/backend}:${IMAGE_TAG:-latest}
+    container_name: apnaride-backend-prod
+    restart: always
+    ports:
+      - "9031:9031"
+    environment:
+      - SERVER_PORT=9031
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT:-3306}
+      - DB_NAME=${DB_NAME:-apnaride}
+      - DB_USERNAME=${DB_USERNAME:-root}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_SSL_MODE=${DB_SSL_MODE:-REQUIRED}
+      - JPA_DDL_AUTO=validate
+      - JPA_SHOW_SQL=false
+      - SPRING_PROFILES_ACTIVE=prod
+      - CORS_ALLOWED_ORIGINS=${CORS_ORIGINS:-http://localhost:80}
+    networks:
+      - apnaride-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9031/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Frontend Service
+  frontend:
+    image: ${DOCKER_REGISTRY:-docker.io}/${FRONTEND_IMAGE:-apnaride/frontend}:${IMAGE_TAG:-latest}
+    container_name: apnaride-frontend-prod
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - backend
+    networks:
+      - apnaride-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  apnaride-network:
+    driver: bridge
